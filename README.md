@@ -4,8 +4,6 @@
 
 No uploads, no accounts, no cost. Your files never leave your device. All processing happens client-side using PDF.js and pdf-lib.
 
-![PDFSign Screenshot](screenshot.png)
-
 ## Features
 
 - **Draw signatures** — freehand, typed, or upload an image
