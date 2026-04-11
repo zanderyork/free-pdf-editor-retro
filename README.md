@@ -1,36 +1,94 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PDFSign
+
+**Free, open-source PDF editor and signer that runs entirely in your browser.**
+
+No uploads, no accounts, no cost. Your files never leave your device. All processing happens client-side using PDF.js and pdf-lib.
+
+![PDFSign Screenshot](screenshot.png)
+
+## Features
+
+- **Draw signatures** — freehand, typed, or upload an image
+- **Add text** — click anywhere to place editable text annotations
+- **Highlight** — draw semi-transparent color overlays
+- **Redact** — permanently black out sensitive content
+- **Date stamp** — place formatted date annotations with a rubber-stamp look
+- **Checkmarks** — add ✓ or ✗ for filling form checkboxes
+- **Page tools** — rotate, delete, and reorder pages
+- **Export** — download your edited PDF with all annotations baked in
+- **Undo/Redo** — full history with Ctrl+Z / Ctrl+Y
+- **Keyboard shortcuts** — fast workflow for power users
+- **Win95 aesthetic** — charming retro UI with modern functionality
+
+## Privacy
+
+**No data is ever sent to any server. All processing happens in your browser.**
+
+PDFSign is a 100% static site with zero backend, zero database, zero analytics, and zero tracking. Your PDF never leaves your device.
 
 ## Getting Started
 
-First, run the development server:
-
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Build for Production
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+```
 
-## Learn More
+The static output is generated in the `out/` directory.
 
-To learn more about Next.js, take a look at the following resources:
+## Deploy
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Vercel
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Push to GitHub and import in [Vercel](https://vercel.com). It will auto-detect Next.js and deploy as a static site.
 
-## Deploy on Vercel
+### GitHub Pages
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Run `npm run build`
+2. Push the contents of `out/` to your `gh-pages` branch
+3. Enable GitHub Pages in your repository settings
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| Framework | Next.js 14+ (App Router, static export) |
+| Language | TypeScript (strict mode) |
+| Styling | Tailwind CSS + custom Win95 CSS |
+| PDF Rendering | PDF.js (mozilla/pdf.js) |
+| PDF Manipulation | pdf-lib |
+| Signature Pad | signature_pad by szimek |
+| Icons | Lucide React |
+| State | Zustand |
+| File Handling | Native File API + react-dropzone |
+
+## Keyboard Shortcuts
+
+| Key | Action |
+|-----|--------|
+| V | Select/move tool |
+| S | Signature tool |
+| T | Text tool |
+| H | Highlight tool |
+| R | Redact tool |
+| D | Date stamp tool |
+| C | Checkmark tool |
+| Ctrl+Z | Undo |
+| Ctrl+Y | Redo |
+| Ctrl+S | Save As (download) |
+| Delete | Delete selected annotation |
+| Escape | Deselect / cancel |
+| +/- | Zoom in/out |
+| Ctrl+0 | Fit page |
+| ←/→ | Previous/next page |
+
+## License
+
+MIT
