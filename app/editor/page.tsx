@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useStore } from '@/lib/store';
 import { exportPdf, downloadPdf } from '@/lib/pdf-engine';
@@ -31,6 +31,11 @@ export default function EditorPage() {
   const deleteSelected = useStore((s) => s.deleteSelected);
   const selectedId = useStore((s) => s.selectedId);
   const setSelectedId = useStore((s) => s.setSelectedId);
+  const copySelected = useStore((s) => s.copySelected);
+  const cutSelected = useStore((s) => s.cutSelected);
+  const pasteClipboard = useStore((s) => s.pasteClipboard);
+  const duplicateSelected = useStore((s) => s.duplicateSelected);
+  const clipboard = useStore((s) => s.clipboard);
   const undo = useStore((s) => s.undo);
   const redo = useStore((s) => s.redo);
   const setCurrentPage = useStore((s) => s.setCurrentPage);
@@ -41,8 +46,10 @@ export default function EditorPage() {
   const [signatureOpen, setSignatureOpen] = useState(false);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [redactWarning, setRedactWarning] = useState(false);
-  const [statusText, setStatusText] = useState('Ready');
-  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Displayed status text is derived directly from the store; the effect only
+  // schedules clearing it (no synchronous setState inside the effect body).
+  const statusText = statusMessage?.text ?? 'Ready';
 
   useEffect(() => {
     if (!pdfFile) {
@@ -51,14 +58,9 @@ export default function EditorPage() {
   }, [pdfFile, router]);
 
   useEffect(() => {
-    if (statusMessage) {
-      setStatusText(statusMessage.text);
-      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
-      statusTimerRef.current = setTimeout(() => {
-        setStatusText('Ready');
-        setStatusMessage(null);
-      }, 4000);
-    }
+    if (!statusMessage) return;
+    const timer = setTimeout(() => setStatusMessage(null), 4000);
+    return () => clearTimeout(timer);
   }, [statusMessage, setStatusMessage]);
 
   const showStatus = useCallback((text: string, type: 'info' | 'success' | 'warning' | 'error' = 'info') => {
@@ -105,6 +107,22 @@ export default function EditorPage() {
           e.preventDefault();
           handleSave();
           return;
+        case 'c':
+          e.preventDefault();
+          copySelected();
+          return;
+        case 'x':
+          e.preventDefault();
+          cutSelected();
+          return;
+        case 'v':
+          e.preventDefault();
+          pasteClipboard();
+          return;
+        case 'd':
+          e.preventDefault();
+          duplicateSelected();
+          return;
         case '0':
           e.preventDefault();
           setZoom(1);
@@ -144,9 +162,10 @@ export default function EditorPage() {
         break;
     }
   }, [
-    activeTool, zoom, currentPage, totalPages,
+    zoom, currentPage, totalPages,
     setActiveTool, setZoom, setCurrentPage, deleteSelected,
     setSelectedId, undo, redo, handleSave,
+    copySelected, cutSelected, pasteClipboard, duplicateSelected,
   ]);
 
   useEffect(() => {
@@ -168,6 +187,11 @@ export default function EditorPage() {
       items: [
         { label: 'Undo', shortcut: 'Ctrl+Z', onClick: undo },
         { label: 'Redo', shortcut: 'Ctrl+Y', onClick: redo },
+        { separator: true, label: '' },
+        { label: 'Cut', shortcut: 'Ctrl+X', onClick: cutSelected, disabled: !selectedId },
+        { label: 'Copy', shortcut: 'Ctrl+C', onClick: copySelected, disabled: !selectedId },
+        { label: 'Paste', shortcut: 'Ctrl+V', onClick: pasteClipboard, disabled: !clipboard },
+        { label: 'Duplicate', shortcut: 'Ctrl+D', onClick: duplicateSelected, disabled: !selectedId },
         { separator: true, label: '' },
         { label: 'Delete', shortcut: 'Del', onClick: deleteSelected, disabled: !selectedId },
       ],

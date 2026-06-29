@@ -1,5 +1,10 @@
-import { PDFDocument, rgb, StandardFonts, degrees } from 'pdf-lib';
+import { PDFDocument, PDFFont, rgb, StandardFonts, degrees } from 'pdf-lib';
 import type { Annotation } from './store';
+
+// Fraction of font size that sits above the baseline. Used to convert a
+// top-anchored screen position (y measured from the top of the glyph box) into
+// pdf-lib's baseline anchor, so on-screen text and exported text line up.
+const ASCENT_RATIO = 0.8;
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const c = hex.replace('#', '');
@@ -7,6 +12,39 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
     r: parseInt(c.substring(0, 2), 16) / 255,
     g: parseInt(c.substring(2, 4), 16) / 255,
     b: parseInt(c.substring(4, 6), 16) / 255,
+  };
+}
+
+// Maps the editor's font-family + style choices onto the matching Standard 14
+// font, embedding each variant lazily and caching it on the document.
+function makeFontResolver(pdfDoc: PDFDocument) {
+  const cache = new Map<StandardFonts, Promise<PDFFont>>();
+  const get = (name: StandardFonts) => {
+    let p = cache.get(name);
+    if (!p) {
+      p = pdfDoc.embedFont(name);
+      cache.set(name, p);
+    }
+    return p;
+  };
+  return (family: string, bold: boolean, italic: boolean): Promise<PDFFont> => {
+    if (family === 'Times-Roman') {
+      if (bold && italic) return get(StandardFonts.TimesRomanBoldItalic);
+      if (bold) return get(StandardFonts.TimesRomanBold);
+      if (italic) return get(StandardFonts.TimesRomanItalic);
+      return get(StandardFonts.TimesRoman);
+    }
+    if (family === 'Courier') {
+      if (bold && italic) return get(StandardFonts.CourierBoldOblique);
+      if (bold) return get(StandardFonts.CourierBold);
+      if (italic) return get(StandardFonts.CourierOblique);
+      return get(StandardFonts.Courier);
+    }
+    // Helvetica (default)
+    if (bold && italic) return get(StandardFonts.HelveticaBoldOblique);
+    if (bold) return get(StandardFonts.HelveticaBold);
+    if (italic) return get(StandardFonts.HelveticaOblique);
+    return get(StandardFonts.Helvetica);
   };
 }
 
@@ -28,8 +66,8 @@ export async function exportPdf(
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(originalBytes);
   const pages = pdfDoc.getPages();
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const resolveFont = makeFontResolver(pdfDoc);
+  const font = await resolveFont('Helvetica', false, false);
 
   for (const [pageIdxStr, rot] of Object.entries(pageRotations)) {
     const pageIdx = parseInt(pageIdxStr) - 1;
@@ -46,14 +84,19 @@ export async function exportPdf(
 
     switch (annotation.type) {
       case 'text': {
-        const f = annotation.bold ? fontBold : font;
+        const f = await resolveFont(annotation.fontFamily, annotation.bold, annotation.italic);
         const { r, g, b } = hexToRgb(annotation.color);
-        page.drawText(annotation.content, {
-          x: annotation.x,
-          y: pageHeight - annotation.y - annotation.fontSize,
-          size: annotation.fontSize,
-          font: f,
-          color: rgb(r, g, b),
+        // Render each line separately so multi-line text annotations export
+        // with correct vertical spacing rather than overlapping.
+        const lines = annotation.content.split('\n');
+        lines.forEach((line, i) => {
+          page.drawText(line, {
+            x: annotation.x,
+            y: pageHeight - annotation.y - annotation.fontSize * (ASCENT_RATIO + i),
+            size: annotation.fontSize,
+            font: f,
+            color: rgb(r, g, b),
+          });
         });
         break;
       }
@@ -102,10 +145,11 @@ export async function exportPdf(
 
       case 'date': {
         const { r, g, b } = hexToRgb(annotation.color);
+        const size = annotation.fontSize || 14;
         page.drawText(annotation.text, {
           x: annotation.x,
-          y: pageHeight - annotation.y - (annotation.fontSize || 14),
-          size: annotation.fontSize || 14,
+          y: pageHeight - annotation.y - size * ASCENT_RATIO,
+          size,
           font: font,
           color: rgb(r, g, b),
           rotate: degrees(annotation.rotation),
@@ -114,13 +158,22 @@ export async function exportPdf(
       }
 
       case 'check': {
+        // Drawn as a vector path rather than text: Helvetica (WinAnsi) cannot
+        // encode the ✓/✗ glyphs, so drawText would throw and abort the export.
         const { r, g, b } = hexToRgb(annotation.color);
-        page.drawText(annotation.symbol, {
+        const s = annotation.size;
+        const stroke = Math.max(1, s * 0.12);
+        // Paths authored in an 18x18 SVG box (y-down), then scaled to `s`.
+        const scale = s / 18;
+        const path = annotation.symbol === '✓'
+          ? 'M 2 10 L 7 16 L 16 3'
+          : 'M 3 3 L 15 15 M 15 3 L 3 15';
+        page.drawSvgPath(path, {
           x: annotation.x,
-          y: pageHeight - annotation.y - annotation.size,
-          size: annotation.size,
-          font: font,
-          color: rgb(r, g, b),
+          y: pageHeight - annotation.y,
+          scale,
+          borderColor: rgb(r, g, b),
+          borderWidth: stroke,
         });
         break;
       }

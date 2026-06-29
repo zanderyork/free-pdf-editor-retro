@@ -33,6 +33,7 @@ interface PDFStore {
   pageOrder: number[];
   pageRotations: Record<number, number>;
   statusMessage: StatusMessage | null;
+  clipboard: Annotation | null;
 
   undoStack: HistoryEntry[];
   redoStack: HistoryEntry[];
@@ -48,9 +49,17 @@ interface PDFStore {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   addAnnotation: (annotation: any) => string;
-  updateAnnotation: (id: string, updates: Partial<Annotation>) => void;
+  // `coalesceKey` groups rapid successive edits (a drag, a burst of typing)
+  // into a single undo step: while the key stays the same, no new history
+  // entry is pushed. Omit it for one-shot edits that should each be undoable.
+  updateAnnotation: (id: string, updates: Partial<Annotation>, coalesceKey?: string) => void;
   deleteAnnotation: (id: string) => void;
   deleteSelected: () => void;
+
+  copySelected: () => void;
+  cutSelected: () => void;
+  pasteClipboard: () => void;
+  duplicateSelected: () => void;
 
   undo: () => void;
   redo: () => void;
@@ -61,6 +70,9 @@ interface PDFStore {
 }
 
 const MAX_HISTORY = 50;
+// Pixels (in PDF point space) to offset a pasted/duplicated annotation so it
+// is visibly distinct from its source.
+const PASTE_OFFSET = 15;
 
 function pushHistory(state: { undoStack: HistoryEntry[]; annotations: Annotation[] }): {
   undoStack: HistoryEntry[];
@@ -71,7 +83,13 @@ function pushHistory(state: { undoStack: HistoryEntry[]; annotations: Annotation
   return { undoStack: newStack, redoStack: [] };
 }
 
-export const useStore = create<PDFStore>((set, get) => ({
+export const useStore = create<PDFStore>((set, get) => {
+  // Tracks the active coalescing group for undo. Held in a closure (not store
+  // state) so it never triggers re-renders. Any mutation that should start a
+  // fresh undo step resets it to null.
+  let coalesceKey: string | null = null;
+
+  return {
   pdfFile: null,
   pdfBytes: null,
   annotations: [],
@@ -83,10 +101,11 @@ export const useStore = create<PDFStore>((set, get) => ({
   pageOrder: [],
   pageRotations: {},
   statusMessage: null,
+  clipboard: null,
   undoStack: [],
   redoStack: [],
 
-  setPdfFile: (file, bytes) => set({
+  setPdfFile: (file, bytes) => { coalesceKey = null; set({
     pdfFile: file,
     pdfBytes: bytes,
     annotations: [],
@@ -95,9 +114,9 @@ export const useStore = create<PDFStore>((set, get) => ({
     undoStack: [],
     redoStack: [],
     pageRotations: {},
-  }),
+  }); },
 
-  clearPdf: () => set({
+  clearPdf: () => { coalesceKey = null; set({
     pdfFile: null,
     pdfBytes: null,
     annotations: [],
@@ -106,21 +125,23 @@ export const useStore = create<PDFStore>((set, get) => ({
     totalPages: 0,
     pageOrder: [],
     pageRotations: {},
+    clipboard: null,
     undoStack: [],
     redoStack: [],
-  }),
+  }); },
 
-  setActiveTool: (tool) => set({ activeTool: tool, selectedId: null }),
+  setActiveTool: (tool) => { coalesceKey = null; set({ activeTool: tool, selectedId: null }); },
   setCurrentPage: (page) => set({ currentPage: page }),
   setTotalPages: (total) => set((state) => ({
     totalPages: total,
     pageOrder: state.pageOrder.length === 0 ? Array.from({ length: total }, (_, i) => i + 1) : state.pageOrder,
   })),
   setZoom: (zoom) => set({ zoom: Math.max(0.25, Math.min(3, zoom)) }),
-  setSelectedId: (id) => set({ selectedId: id }),
+  setSelectedId: (id) => { coalesceKey = null; set({ selectedId: id }); },
   setStatusMessage: (msg) => set({ statusMessage: msg }),
 
   addAnnotation: (annotation) => {
+    coalesceKey = null;
     const id = uuidv4();
     const state = get();
     const full = { ...annotation, id } as Annotation;
@@ -132,10 +153,14 @@ export const useStore = create<PDFStore>((set, get) => ({
     return id;
   },
 
-  updateAnnotation: (id, updates) => {
+  updateAnnotation: (id, updates, key) => {
     const state = get();
+    // Within a coalescing group the original pre-edit state is already on the
+    // undo stack, so we keep mutating without pushing another entry.
+    const sameGroup = key != null && key === coalesceKey;
+    coalesceKey = key ?? null;
     set({
-      ...pushHistory(state),
+      ...(sameGroup ? {} : pushHistory(state)),
       annotations: state.annotations.map((a) =>
         a.id === id ? { ...a, ...updates } as Annotation : a
       ),
@@ -143,6 +168,7 @@ export const useStore = create<PDFStore>((set, get) => ({
   },
 
   deleteAnnotation: (id) => {
+    coalesceKey = null;
     const state = get();
     set({
       ...pushHistory(state),
@@ -152,6 +178,7 @@ export const useStore = create<PDFStore>((set, get) => ({
   },
 
   deleteSelected: () => {
+    coalesceKey = null;
     const state = get();
     if (!state.selectedId) return;
     set({
@@ -161,7 +188,66 @@ export const useStore = create<PDFStore>((set, get) => ({
     });
   },
 
+  copySelected: () => {
+    const state = get();
+    const selected = state.annotations.find((a) => a.id === state.selectedId);
+    if (!selected) return;
+    // Deep clone so later edits to the live annotation don't mutate the clipboard.
+    set({ clipboard: JSON.parse(JSON.stringify(selected)) as Annotation });
+  },
+
+  cutSelected: () => {
+    const state = get();
+    const selected = state.annotations.find((a) => a.id === state.selectedId);
+    if (!selected) return;
+    coalesceKey = null;
+    set({
+      clipboard: JSON.parse(JSON.stringify(selected)) as Annotation,
+      ...pushHistory(state),
+      annotations: state.annotations.filter((a) => a.id !== selected.id),
+      selectedId: null,
+    });
+  },
+
+  pasteClipboard: () => {
+    const state = get();
+    if (!state.clipboard) return;
+    coalesceKey = null;
+    const { ...rest } = JSON.parse(JSON.stringify(state.clipboard)) as Annotation;
+    const pasted = {
+      ...rest,
+      id: uuidv4(),
+      page: state.currentPage,
+      x: rest.x + PASTE_OFFSET,
+      y: rest.y + PASTE_OFFSET,
+    } as Annotation;
+    set({
+      ...pushHistory(state),
+      annotations: [...state.annotations, pasted],
+      selectedId: pasted.id,
+    });
+  },
+
+  duplicateSelected: () => {
+    const state = get();
+    const selected = state.annotations.find((a) => a.id === state.selectedId);
+    if (!selected) return;
+    coalesceKey = null;
+    const copy = {
+      ...(JSON.parse(JSON.stringify(selected)) as Annotation),
+      id: uuidv4(),
+      x: selected.x + PASTE_OFFSET,
+      y: selected.y + PASTE_OFFSET,
+    } as Annotation;
+    set({
+      ...pushHistory(state),
+      annotations: [...state.annotations, copy],
+      selectedId: copy.id,
+    });
+  },
+
   undo: () => {
+    coalesceKey = null;
     const state = get();
     if (state.undoStack.length === 0) return;
     const prev = state.undoStack[state.undoStack.length - 1];
@@ -174,6 +260,7 @@ export const useStore = create<PDFStore>((set, get) => ({
   },
 
   redo: () => {
+    coalesceKey = null;
     const state = get();
     if (state.redoStack.length === 0) return;
     const next = state.redoStack[state.redoStack.length - 1];
@@ -208,4 +295,5 @@ export const useStore = create<PDFStore>((set, get) => ({
   },
 
   reorderPages: (newOrder) => set({ pageOrder: newOrder }),
-}));
+  };
+});

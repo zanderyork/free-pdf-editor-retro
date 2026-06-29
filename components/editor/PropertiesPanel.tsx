@@ -28,8 +28,10 @@ export default function PropertiesPanel() {
     );
   }
 
-  const update = (updates: Partial<Annotation>) => {
-    updateAnnotation(selected.id, updates);
+  // `field` coalesces a run of edits to the same property (typing, dragging a
+  // slider) into one undo step. Editing a different property starts a new step.
+  const update = (updates: Partial<Annotation>, field?: string) => {
+    updateAnnotation(selected.id, updates, field ? `${selected.id}:${field}` : undefined);
   };
 
   return (
@@ -57,7 +59,7 @@ export default function PropertiesPanel() {
             <textarea
               className="w95-input"
               value={selected.content}
-              onChange={(e) => update({ content: e.target.value })}
+              onChange={(e) => update({ content: e.target.value }, 'content')}
               rows={3}
               style={{ width: '100%', resize: 'vertical' }}
             />
@@ -66,7 +68,7 @@ export default function PropertiesPanel() {
             <select
               className="w95-select"
               value={selected.fontFamily}
-              onChange={(e) => update({ fontFamily: e.target.value })}
+              onChange={(e) => update({ fontFamily: e.target.value }, 'fontFamily')}
               style={{ width: '100%' }}
             >
               <option value="Helvetica">Helvetica</option>
@@ -79,7 +81,7 @@ export default function PropertiesPanel() {
               type="number"
               className="w95-input"
               value={selected.fontSize}
-              onChange={(e) => update({ fontSize: Number(e.target.value) })}
+              onChange={(e) => update({ fontSize: Number(e.target.value) }, 'fontSize')}
               min={6}
               max={72}
               style={{ width: 60 }}
@@ -88,7 +90,7 @@ export default function PropertiesPanel() {
           <PropGroup label="Color">
             <ColorPicker
               value={selected.color}
-              onChange={(color) => update({ color })}
+              onChange={(color) => update({ color }, 'color')}
             />
           </PropGroup>
           <PropGroup label="Style">
@@ -134,7 +136,7 @@ export default function PropertiesPanel() {
               onChange={(e) => {
                 const w = Number(e.target.value);
                 const ratio = selected.height / selected.width;
-                update({ width: w, height: w * ratio });
+                update({ width: w, height: w * ratio }, 'width');
               }}
               style={{ width: 60 }}
             />
@@ -144,7 +146,7 @@ export default function PropertiesPanel() {
               type="number"
               className="w95-input"
               value={Math.round(selected.height)}
-              onChange={(e) => update({ height: Number(e.target.value) })}
+              onChange={(e) => update({ height: Number(e.target.value) }, 'height')}
               style={{ width: 60 }}
             />
           </PropGroup>
@@ -156,7 +158,7 @@ export default function PropertiesPanel() {
               max={1}
               step={0.05}
               value={selected.opacity}
-              onChange={(e) => update({ opacity: Number(e.target.value) })}
+              onChange={(e) => update({ opacity: Number(e.target.value) }, 'opacity')}
               style={{ width: '100%' }}
             />
           </PropGroup>
@@ -165,7 +167,7 @@ export default function PropertiesPanel() {
               type="number"
               className="w95-input"
               value={selected.rotation}
-              onChange={(e) => update({ rotation: Number(e.target.value) })}
+              onChange={(e) => update({ rotation: Number(e.target.value) }, 'rotation')}
               min={-180}
               max={180}
               style={{ width: 60 }}
@@ -179,7 +181,7 @@ export default function PropertiesPanel() {
           <PropGroup label="Color">
             <ColorPicker
               value={selected.color}
-              onChange={(color) => update({ color })}
+              onChange={(color) => update({ color }, 'color')}
             />
           </PropGroup>
           <PropGroup label="Opacity">
@@ -190,7 +192,7 @@ export default function PropertiesPanel() {
               max={0.8}
               step={0.05}
               value={selected.opacity}
-              onChange={(e) => update({ opacity: Number(e.target.value) })}
+              onChange={(e) => update({ opacity: Number(e.target.value) }, 'opacity')}
               style={{ width: '100%' }}
             />
           </PropGroup>
@@ -203,14 +205,14 @@ export default function PropertiesPanel() {
             <input
               className="w95-input"
               value={selected.text}
-              onChange={(e) => update({ text: e.target.value })}
+              onChange={(e) => update({ text: e.target.value }, 'text')}
               style={{ width: '100%' }}
             />
           </PropGroup>
           <PropGroup label="Color">
             <ColorPicker
               value={selected.color}
-              onChange={(color) => update({ color })}
+              onChange={(color) => update({ color }, 'color')}
             />
           </PropGroup>
           <PropGroup label="Size">
@@ -218,7 +220,7 @@ export default function PropertiesPanel() {
               type="number"
               className="w95-input"
               value={selected.fontSize}
-              onChange={(e) => update({ fontSize: Number(e.target.value) })}
+              onChange={(e) => update({ fontSize: Number(e.target.value) }, 'fontSize')}
               min={8}
               max={48}
               style={{ width: 60 }}
@@ -229,7 +231,7 @@ export default function PropertiesPanel() {
               type="number"
               className="w95-input"
               value={selected.rotation}
-              onChange={(e) => update({ rotation: Number(e.target.value) })}
+              onChange={(e) => update({ rotation: Number(e.target.value) }, 'rotation')}
               min={-15}
               max={15}
               style={{ width: 60 }}
@@ -281,7 +283,7 @@ export default function PropertiesPanel() {
               type="number"
               className="w95-input"
               value={selected.size}
-              onChange={(e) => update({ size: Number(e.target.value) })}
+              onChange={(e) => update({ size: Number(e.target.value) }, 'size')}
               min={10}
               max={48}
               style={{ width: 60 }}
@@ -290,7 +292,7 @@ export default function PropertiesPanel() {
           <PropGroup label="Color">
             <ColorPicker
               value={selected.color}
-              onChange={(color) => update({ color })}
+              onChange={(color) => update({ color }, 'color')}
             />
           </PropGroup>
         </>
