@@ -39,7 +39,9 @@ export default function SignaturePadModal({ open, onClose }: SignaturePadModalPr
     canvas.width = 460;
     canvas.height = 180;
     const pad = new SignaturePadLib(canvas, {
-      backgroundColor: 'rgb(255, 255, 255)',
+      // Transparent background so the placed signature overlays the PDF
+      // cleanly instead of covering it with an opaque white rectangle.
+      backgroundColor: 'rgba(0, 0, 0, 0)',
       penColor: 'rgb(0, 0, 0)',
     });
     padRef.current = pad;
@@ -63,13 +65,15 @@ export default function SignaturePadModal({ open, onClose }: SignaturePadModalPr
     const font = `${fontSize}px ${cursiveFonts[selectedFont].css}`;
     ctx.font = font;
     const metrics = ctx.measureText(typedText);
-    canvas.width = metrics.width + 20;
-    canvas.height = fontSize + 20;
-    ctx.fillStyle = 'white';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    canvas.width = Math.ceil(metrics.width) + 20;
+    // Extra vertical room so cursive ascenders/descenders aren't clipped.
+    canvas.height = Math.ceil(fontSize * 1.5);
+    // No background fill — keep the canvas transparent so the signature
+    // overlays the PDF without an opaque white box behind it.
     ctx.fillStyle = 'black';
     ctx.font = font;
-    ctx.fillText(typedText, 10, fontSize + 5);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(typedText, 10, fontSize);
     return canvas.toDataURL('image/png');
   }, [typedText, selectedFont, fontSize]);
 
@@ -92,19 +96,44 @@ export default function SignaturePadModal({ open, onClose }: SignaturePadModalPr
 
     if (!dataUrl) return;
 
-    addAnnotation({
-      type: 'signature',
-      page: currentPage,
-      x: 100,
-      y: 200,
-      width: 200,
-      height: 80,
-      dataUrl,
-      rotation: 0,
-      opacity: 1,
-    });
-    setActiveTool('select');
-    onClose();
+    // Preserve the signature's true aspect ratio so it isn't squashed into a
+    // fixed box. Width is fixed; height follows the image's natural ratio.
+    const targetWidth = 200;
+    const img = new Image();
+    img.onload = () => {
+      const ratio = img.naturalHeight && img.naturalWidth
+        ? img.naturalHeight / img.naturalWidth
+        : 0.4;
+      addAnnotation({
+        type: 'signature',
+        page: currentPage,
+        x: 100,
+        y: 200,
+        width: targetWidth,
+        height: Math.round(targetWidth * ratio),
+        dataUrl,
+        rotation: 0,
+        opacity: 1,
+      });
+      setActiveTool('select');
+      onClose();
+    };
+    img.onerror = () => {
+      addAnnotation({
+        type: 'signature',
+        page: currentPage,
+        x: 100,
+        y: 200,
+        width: targetWidth,
+        height: 80,
+        dataUrl: dataUrl!,
+        rotation: 0,
+        opacity: 1,
+      });
+      setActiveTool('select');
+      onClose();
+    };
+    img.src = dataUrl;
   }, [tab, getDrawDataUrl, getTypeDataUrl, uploadDataUrl, currentPage, addAnnotation, setActiveTool, onClose]);
 
   return (
@@ -135,7 +164,7 @@ export default function SignaturePadModal({ open, onClose }: SignaturePadModalPr
       {tab === 'draw' && (
         <div>
           <div className="w95-inset" style={{ padding: 0, display: 'inline-block' }}>
-            <canvas ref={canvasRef} style={{ display: 'block', cursor: 'crosshair' }} />
+            <canvas ref={canvasRef} style={{ display: 'block', cursor: 'crosshair', background: '#fff' }} />
           </div>
           <div style={{ marginTop: 8 }}>
             <button className="w95-button" onClick={handleClear}>Clear</button>

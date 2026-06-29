@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useCallback, useState, useEffect } from 'react';
-import { useStore, type Annotation, type ToolType } from '@/lib/store';
+import { useStore, type Annotation } from '@/lib/store';
 import type { PDFDocProxy } from '@/lib/pdf-renderer';
 import { getPageDimensions } from '@/lib/pdf-renderer';
 
@@ -20,6 +20,9 @@ interface DragState {
   origY: number;
   origW?: number;
   origH?: number;
+  // Unique per gesture so all updates within one drag coalesce into a single
+  // undo step, while separate drags remain individually undoable.
+  key?: string;
 }
 
 export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: AnnotationLayerProps) {
@@ -27,13 +30,13 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
   const currentPage = useStore((s) => s.currentPage);
   const activeTool = useStore((s) => s.activeTool);
   const selectedId = useStore((s) => s.selectedId);
-  const zoom = useStore((s) => s.zoom);
   const setSelectedId = useStore((s) => s.setSelectedId);
   const addAnnotation = useStore((s) => s.addAnnotation);
   const updateAnnotation = useStore((s) => s.updateAnnotation);
   const setActiveTool = useStore((s) => s.setActiveTool);
 
   const layerRef = useRef<HTMLDivElement>(null);
+  const gestureCounter = useRef(0);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [drawRect, setDrawRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [pdfPageDims, setPdfPageDims] = useState<{ width: number; height: number } | null>(null);
@@ -171,7 +174,7 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
       updateAnnotation(dragState.id, {
         x: dragState.origX + pdfDelta.w,
         y: dragState.origY + pdfDelta.h,
-      } as Partial<Annotation>);
+      } as Partial<Annotation>, dragState.key);
     }
 
     if (dragState.type === 'resize' && dragState.id) {
@@ -181,7 +184,7 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
       updateAnnotation(dragState.id, {
         width: Math.max(20, (dragState.origW || 0) + pdfDelta.w),
         height: Math.max(20, (dragState.origH || 0) + pdfDelta.h),
-      } as Partial<Annotation>);
+      } as Partial<Annotation>, dragState.key);
     }
   }, [dragState, getRelPos, toPdfSize, updateAnnotation]);
 
@@ -229,6 +232,7 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
       startY: pos.y,
       origX: ann.x,
       origY: ann.y,
+      key: `move:${++gestureCounter.current}`,
     });
   }, [activeTool, getRelPos, setSelectedId]);
 
@@ -246,6 +250,7 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
       origY: ann.y,
       origW: w,
       origH: h,
+      key: `resize:${++gestureCounter.current}`,
     });
   }, [getRelPos]);
 
@@ -276,7 +281,8 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
               fontStyle: ann.italic ? 'italic' : 'normal',
               whiteSpace: 'pre',
               userSelect: 'none',
-              padding: '2px 4px',
+              lineHeight: 1.2,
+              padding: 0,
               minWidth: 20,
             }}
             onMouseDown={(e) => handleAnnotationMouseDown(e, ann)}
@@ -418,7 +424,7 @@ export default function AnnotationLayer({ pageWidth, pageHeight, pdfDoc }: Annot
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
     >
-      {pageAnnotations.map(renderAnnotation)}
+      {pdfPageDims && pageAnnotations.map(renderAnnotation)}
       {drawRect && (
         <div
           style={{
